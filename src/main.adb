@@ -44,15 +44,20 @@ procedure Main is
       Paths.Cache_Dir := new String'(Home & "/.cache/tree-navigator");
       Paths.Bookmark_File := new String'(Paths.Config_Dir.all & "/bookmarks.txt");
       Paths.History_File := new String'(Paths.Config_Dir.all & "/history.txt");
+   end Initialize_Paths;
 
-      -- Ensure directories exist
+   -- Create the config and cache directories. Only interactive mode reads or
+   -- writes them, so batch commands (--help, --version, --export) must not
+   -- depend on $HOME being writable.
+   procedure Ensure_Directories is
+   begin
       if not Ada.Directories.Exists (Paths.Config_Dir.all) then
          Ada.Directories.Create_Path (Paths.Config_Dir.all);
       end if;
       if not Ada.Directories.Exists (Paths.Cache_Dir.all) then
          Ada.Directories.Create_Path (Paths.Cache_Dir.all);
       end if;
-   end Initialize_Paths;
+   end Ensure_Directories;
 
    -- Show help
    procedure Show_Help is
@@ -120,6 +125,15 @@ procedure Main is
    function Parse_Arguments return Boolean is
       I : Positive := 1;
       Arg_Count : constant Natural := Ada.Command_Line.Argument_Count;
+
+      -- An option that takes a value was given as the last argument.
+      function Missing_Value (Opt : String) return Boolean is
+      begin
+         Terminal.Error ("Option " & Opt & " requires a value");
+         Terminal.Info ("Use --help for usage information");
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         return True;
+      end Missing_Value;
    begin
       while I <= Arg_Count loop
          declare
@@ -151,6 +165,8 @@ procedure Main is
                      Cfg.Max_Depth := Depth_Val;
                      Export_Opts.Max_Depth := Depth_Val;
                   end;
+               else
+                  return Missing_Value (Arg);
                end if;
 
             elsif Arg = "--export" or Arg = "--output" then
@@ -159,6 +175,8 @@ procedure Main is
                if I <= Arg_Count then
                   Export_Opts.Output_File :=
                      To_Unbounded_String (Ada.Command_Line.Argument (I));
+               else
+                  return Missing_Value (Arg);
                end if;
 
             elsif Arg = "--dir" then
@@ -166,6 +184,8 @@ procedure Main is
                if I <= Arg_Count then
                   Export_Opts.Root_Dir :=
                      To_Unbounded_String (Ada.Command_Line.Argument (I));
+               else
+                  return Missing_Value (Arg);
                end if;
 
             elsif Arg = "--show-hidden" then
@@ -186,6 +206,8 @@ procedure Main is
                if I <= Arg_Count then
                   Tree_Printer.Parse_List
                     (Ada.Command_Line.Argument (I), Export_Opts.Exclude_Dirs);
+               else
+                  return Missing_Value (Arg);
                end if;
 
             elsif Arg = "--exclude-files" then
@@ -193,6 +215,8 @@ procedure Main is
                if I <= Arg_Count then
                   Tree_Printer.Parse_List
                     (Ada.Command_Line.Argument (I), Export_Opts.Exclude_Files);
+               else
+                  return Missing_Value (Arg);
                end if;
 
             elsif Arg = "--only-type" then
@@ -201,6 +225,8 @@ procedure Main is
                   Export_Opts.Only_Type :=
                      Parse_File_Type (Ada.Command_Line.Argument (I));
                   Export_Opts.Filter_By_Type := True;
+               else
+                  return Missing_Value (Arg);
                end if;
 
             else
@@ -235,6 +261,7 @@ begin
    -- Validate configuration
    if not Config.Is_Valid (Cfg) then
       Terminal.Error ("Invalid configuration");
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
       return;
    end if;
 
@@ -242,6 +269,7 @@ begin
       -- Export mode
       if Length (Export_Opts.Output_File) = 0 then
          Terminal.Error ("Export mode requires --export FILE");
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
          return;
       end if;
 
@@ -254,6 +282,7 @@ begin
       end;
    else
       -- Interactive mode
+      Ensure_Directories;
       Bookmarks.Load (BM_Map, Paths.Bookmark_File.all);
 
       -- Initialize navigator
